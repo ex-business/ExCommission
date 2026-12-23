@@ -21,6 +21,8 @@ import (
 )
 
 type Service struct {
+	// 登记归属与事实接收在同一事务中，后续校验失败不会占用另一引擎的业务。
+	ExecutionGuard func(context.Context, db.Executor, foundation.Scope, model.Event) error
 	// 可配置来源仅扩展独立适配器，旧sandbox仍按原签名和幂等结构处理。
 	WatermarkGuard  func(context.Context, db.Executor, principal.Principal, []byte, string, model.Watermark) error
 	ResolveSource   func(context.Context, principal.Principal, string) (ports.Source, error)
@@ -138,6 +140,11 @@ func (s Service) Receive(ctx context.Context, p principal.Principal, raw []byte,
 		}
 		if custom && s.SourceGuard != nil {
 			if e := s.SourceGuard(ctx, tx, p, raw, signature, event); e != nil {
+				return foundation.CommandResult{}, e
+			}
+		}
+		if s.ExecutionGuard != nil {
+			if e := s.ExecutionGuard(ctx, tx, sc, event); e != nil {
 				return foundation.CommandResult{}, e
 			}
 		}
